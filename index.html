@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>炸彈四子棋</title>
+    <style>
+        /* 100% 沿用五子棋版的 CSS 結構，確保畫面不崩潰 */
+        body { font-family: sans-serif; display: flex; flex-direction: column; align-items: center; background-color: #f0f4f8; margin: 0; padding: 10px; }
+        
+        #instructions { background: white; padding: 15px; border-radius: 12px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); width: 90%; max-width: 400px; margin-bottom: 15px; }
+        
+        #status-bar { width: 90%; max-width: 400px; padding: 15px; margin-bottom: 15px; border-radius: 12px; text-align: center; font-size: 24px; font-weight: bold; }
+        .turn-X { background-color: #d32f2f; color: white; }
+        .turn-O { background-color: #ffeb3b; color: #333; }
+        .game-over { background-color: #455a64; color: white; }
+
+        /* 關鍵：保持 8x8 的網格結構，但我們只用其中的 6x7 部分，或直接設定 7 列 */
+        #board {
+            display: grid;
+            grid-template-columns: repeat(7, 45px); /* 固定 7 列 */
+            grid-template-rows: repeat(6, 45px);    /* 固定 6 行 */
+            gap: 8px;
+            background-color: #1a237e;
+            padding: 15px;
+            border-radius: 10px;
+        }
+
+        .cell { width: 45px; height: 45px; background-color: #ffffff; border-radius: 50%; position: relative; cursor: pointer; }
+        .player-X { background-color: #d32f2f !important; border: 2px solid #b71c1c; box-sizing: border-box; }
+        .player-O { background-color: #ffeb3b !important; border: 2px solid #fbc02d; box-sizing: border-box; }
+        
+        .bombed::after { content: ""; width: 10px; height: 10px; background-color: #000; border-radius: 50%; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); border: 1px solid white; }
+
+        /* 綠色閃爍特效 */
+        .winning-piece { animation: win-flash 0.6s infinite alternate; }
+        @keyframes win-flash { from { background-color: #76ff03; } to { background-color: #32cb00; box-shadow: 0 0 15px #76ff03; } }
+
+        .controls { margin-top: 20px; display: flex; gap: 10px; }
+        button { padding: 10px 20px; font-size: 16px; border-radius: 8px; border: none; font-weight: bold; cursor: pointer; }
+        #bomb-btn { background-color: #ddd; }
+        .bomb-active { background-color: #ff1744 !important; color: white; }
+    </style>
+</head>
+<body>
+
+    <div id="instructions">
+        <h2 style="margin:0; font-size:18px;">📜 遊戲規則</h2>
+        <ul style="margin:5px 0; padding-left:20px; font-size:14px;">
+            <li>達成 <b>四子連線</b> 獲勝。</li>
+            <li>每人有 <b>1 粒炸彈</b>，轉換最上方棋子。</li>
+            <li>帶有 <b>黑點</b> 的棋子不可再次轉換。</li>
+        </ul>
+    </div>
+
+    <div id="status-bar" class="turn-X">玩家 X 的回合</div>
+    <div id="board"></div>
+
+    <div class="controls">
+        <button id="bomb-btn" onclick="toggleBomb()">💣 使用炸彈 (剩: 1)</button>
+        <button onclick="resetGame()" style="background-color: #4caf50; color: white;">重新開始</button>
+    </div>
+
+    <script>
+        // 核心參數：改為 6x7 和 4 子勝
+        const ROWS = 6, COLS = 7, WIN = 4;
+        let data = [], isBombed = [];
+        let turn = 'X', bombs = {X: 1, O: 1}, over = false, bMode = false;
+
+        function init() {
+            data = Array(ROWS).fill().map(() => Array(COLS).fill(' '));
+            isBombed = Array(ROWS).fill().map(() => Array(COLS).fill(false));
+            const boardEl = document.getElementById('board');
+            boardEl.innerHTML = '';
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell';
+                    cell.id = `cell-${r}-${c}`;
+                    cell.onclick = () => play(c);
+                    boardEl.appendChild(cell);
+                }
+            }
+            update();
+        }
+
+        function toggleBomb() {
+            if (over || bombs[turn] <= 0) return;
+            bMode = !bMode;
+            update();
+        }
+
+        function play(c) {
+            if (over) return;
+            let r = -1;
+
+            if (bMode) {
+                for (let i = 0; i < ROWS; i++) { if (data[i][c] !== ' ') { r = i; break; } }
+                if (r === -1 || isBombed[r][c]) {
+                    alert(r === -1 ? "沒棋子！" : "不可再次轉換！");
+                    bMode = false; update(); return;
+                }
+                data[r][c] = turn;
+                isBombed[r][c] = true;
+                bombs[turn]--;
+                bMode = false;
+            } else {
+                for (let i = ROWS - 1; i >= 0; i--) { if (data[i][c] === ' ') { r = i; break; } }
+                if (r === -1) return;
+                data[r][c] = turn;
+            }
+
+            let winPath = checkWin(turn);
+            if (winPath) {
+                over = true;
+                update();
+                winPath.forEach(([pr, pc]) => document.getElementById(`cell-${pr}-${pc}`).classList.add('winning-piece'));
+                document.getElementById('status-bar').innerText = `🎉 玩家 ${turn} 獲勝！`;
+                document.getElementById('status-bar').className = 'game-over';
+            } else {
+                turn = turn === 'X' ? 'O' : 'X';
+                update();
+            }
+        }
+
+        function update() {
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    const cell = document.getElementById(`cell-${r}-${c}`);
+                    cell.className = 'cell';
+                    if (data[r][c] === 'X') cell.classList.add('player-X');
+                    if (data[r][c] === 'O') cell.classList.add('player-O');
+                    if (isBombed[r][c]) cell.classList.add('bombed');
+                }
+            }
+            if (!over) {
+                const sb = document.getElementById('status-bar');
+                sb.innerText = `玩家 ${turn} 的回合`;
+                sb.className = turn === 'X' ? 'turn-X' : 'turn-O';
+                const btn = document.getElementById('bomb-btn');
+                btn.className = bMode ? 'bomb-active' : '';
+                btn.innerText = bMode ? "🚀 點擊棋子轉換" : `💣 使用炸彈 (剩: ${bombs[turn]})`;
+                btn.style.display = (bombs[turn] > 0 || bMode) ? "block" : "none";
+            }
+        }
+
+        function checkWin(p) {
+            const dirs = [[0,1],[1,0],[1,1],[1,-1]];
+            for(let r=0; r<ROWS; r++) {
+                for(let c=0; c<COLS; c++) {
+                    if(data[r][c] !== p) continue;
+                    for(let [dr, dc] of dirs) {
+                        let path = [[r,c]];
+                        for(let i=1; i<WIN; i++) {
+                            let nr=r+dr*i, nc=c+dc*i;
+                            if(nr>=0 && nr<ROWS && nc>=0 && nc<COLS && data[nr][nc] === p) path.push([nr,nc]);
+                            else break;
+                        }
+                        if(path.length >= WIN) return path;
+                    }
+                }
+            }
+            return null;
+        }
+
+        function resetGame() {
+            over = false; turn = 'X'; bombs = {X:1, O:1}; bMode = false;
+            init();
+        }
+
+        init();
+    </script>
+</body>
+</html>
